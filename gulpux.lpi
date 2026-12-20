@@ -52,7 +52,7 @@
         <UnitName Value="GulpMain"/>
         <IsVisibleTab Value="True"/>
         <EditorIndex Value="1"/>
-        <TopLine Value="475"/>
+        <TopLine Value="477"/>
         <CursorPos X="37" Y="491"/>
         <UsageCount Value="200"/>
         <Loaded Value="True"/>
@@ -128,7 +128,7 @@
     </Linking>
     <Other>
       <Verbosity>
-        <ShoLineNum Value="True"/>
+        <ShowLineNum Value="True"/>
         <ShowDebugInfo Value="True"/>
       </Verbosity>
       <WriteFPCLogo Value="False"/>

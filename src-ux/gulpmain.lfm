@@ -57,7 +57,7 @@ object mainform: Tmainform
           Width = 182
           Alignment = taCenter
           BorderSpacing.Top = 6
-          Caption = 'Aprire un file per iniziare a lavorare'
+          Caption = 'Open an archive to get started'
           ParentColor = False
         end
         object NewBtn: TSpeedButton
@@ -73,7 +73,7 @@ object mainform: Tmainform
           Anchors = [akTop, akLeft, akRight]
           AutoSize = True
           BorderSpacing.Top = 16
-          Caption = 'Crea un nuovo archivio vuoto'
+          Caption = 'Create a new archive'
           Color = clBtnText
           Glyph.Data = {
             36240000424D3624000000000000360000002800000030000000300000000100
@@ -384,7 +384,7 @@ object mainform: Tmainform
           Anchors = [akTop, akLeft, akRight]
           AutoSize = True
           BorderSpacing.Top = 6
-          Caption = 'Apre un archivio salvato'
+          Caption = 'Open an existing archive'
           Glyph.Data = {
             36240000424D3624000000000000360000002800000030000000300000000100
             2000000000000024000064000000640000000000000000000000000000000000
@@ -692,7 +692,7 @@ object mainform: Tmainform
           Width = 95
           Alignment = taCenter
           BorderSpacing.Top = 35
-          Caption = 'Nessun file aperto'
+          Caption = 'No archive open'
           ParentColor = False
         end
         object CheckBtn: TSpeedButton
@@ -708,7 +708,7 @@ object mainform: Tmainform
           Anchors = [akTop, akLeft, akRight]
           AutoSize = True
           BorderSpacing.Top = 25
-          Caption = 'Verifica archivio'
+          Caption = 'Check archive'
           Glyph.Data = {
             36240000424D3624000000000000360000002800000030000000300000000100
             2000000000000024000064000000640000000000000000000000000000000000
@@ -1018,7 +1018,7 @@ object mainform: Tmainform
           Anchors = [akTop, akLeft, akRight]
           AutoSize = True
           BorderSpacing.Top = 6
-          Caption = 'Ripara archivio dannegiato'
+          Caption = 'Repair damaged archive'
           Glyph.Data = {
             36240000424D3624000000000000360000002800000030000000300000000100
             2000000000000024000064000000640000000000000000000000000000000000
@@ -1327,7 +1327,7 @@ object mainform: Tmainform
           Width = 182
           Anchors = [akTop, akLeft, akRight]
           BorderSpacing.Top = 6
-          Caption = 'Riduci dimensioni archivio'
+          Caption = 'Purge archive history'
           Glyph.Data = {
             36240000424D3624000000000000360000002800000030000000300000000100
             2000000000000024000064000000640000000000000000000000000000000000
@@ -1664,7 +1664,8 @@ object mainform: Tmainform
             Caption = 'Path'
             Width = 241
           end>
-        ColumnClick = False
+        ColumnClick = True
+        OnColumnClick = OpenListColumnClick
         Enabled = False
         MultiSelect = True
         OwnerData = True
@@ -1922,7 +1923,7 @@ object mainform: Tmainform
           Constraints.MaxWidth = 120
           Constraints.MinHeight = 26
           Constraints.MinWidth = 120
-          Caption = 'Aggiungi cartella'
+          Caption = 'Add directory'
           OnClick = SyncAddDirClick
         end
         object syncbevel2: TDividerBevel
@@ -1934,7 +1935,7 @@ object mainform: Tmainform
           Height = 15
           Top = 0
           Width = 717
-          Caption = 'Includi file e cartelle'
+          Caption = 'Include files and directories'
           Anchors = [akTop, akLeft, akRight]
           Font.Style = [fsBold]
           ParentFont = False
@@ -1954,7 +1955,7 @@ object mainform: Tmainform
           BorderSpacing.Top = 5
           Constraints.MaxHeight = 26
           Constraints.MinHeight = 26
-          Caption = 'Escludi cartella'
+          Caption = 'Exclude directory'
           OnClick = SyncExcludeDirClick
         end
         object SyncAddFile: TSpeedButton
@@ -1972,7 +1973,7 @@ object mainform: Tmainform
           BorderSpacing.Top = 12
           Constraints.MaxHeight = 26
           Constraints.MinHeight = 26
-          Caption = 'Aggiungi file'
+          Caption = 'Add file'
           OnClick = SyncAddFileClick
         end
         object SyncDelete: TSpeedButton
@@ -1990,7 +1991,7 @@ object mainform: Tmainform
           BorderSpacing.Top = 12
           Constraints.MaxHeight = 26
           Constraints.MinHeight = 26
-          Caption = 'Cancella'
+          Caption = 'Remove'
           OnClick = SyncDeleteClick
         end
         object SyncRoot: TComboBox
@@ -2070,7 +2071,7 @@ object mainform: Tmainform
           BorderSpacing.Top = 5
           Constraints.MaxHeight = 26
           Constraints.MinHeight = 26
-          Caption = 'Excludi file'
+          Caption = 'Exclude file'
           OnClick = SyncExcludeFileClick
         end
       end
@@ -2111,12 +2112,12 @@ object mainform: Tmainform
           ItemHeight = 15
           ItemIndex = 0
           Items.Strings = (
-            'Sincroniza contenuto backup'
-            'Aggiorna contenuto backup'
+            'Synchronize archive (record deletions)'
+            'Update archive (keep deleted files)'
           )
           Style = csDropDownList
           TabOrder = 0
-          Text = 'Sincroniza contenuto backup'
+          Text = 'Synchronize archive (record deletions)'
         end
         object SyncModeLabel: TLabel
           AnchorSideLeft.Control = syncpanel3
@@ -2128,7 +2129,7 @@ object mainform: Tmainform
           Top = 27
           Width = 145
           Anchors = [akTop, akLeft, akBottom]
-          Caption = 'Modalità di aggiornamento'
+          Caption = 'Update mode'
           Layout = tlCenter
           ParentColor = False
         end
@@ -2141,7 +2142,7 @@ object mainform: Tmainform
           Height = 15
           Top = 0
           Width = 717
-          Caption = 'Opzioni sincronizzazione'
+          Caption = 'Synchronization options'
           Anchors = [akTop, akLeft, akRight]
           Font.Style = [fsBold]
           ParentFont = False
@@ -2193,7 +2194,7 @@ object mainform: Tmainform
           Height = 15
           Top = 0
           Width = 717
-          Caption = 'Cartella di destinazione'
+          Caption = 'Destination directory'
           Align = alTop
           Font.Style = [fsBold]
           ParentFont = False
@@ -2242,7 +2243,7 @@ object mainform: Tmainform
           Height = 15
           Top = 0
           Width = 717
-          Caption = 'Opzioni'
+          Caption = 'Options'
           Align = alTop
           Font.Style = [fsBold]
           ParentFont = False
@@ -2258,7 +2259,7 @@ object mainform: Tmainform
           Width = 94
           Anchors = [akTop, akLeft, akBottom]
           BorderSpacing.Left = 10
-          Caption = 'Fino alla revisione'
+          Caption = 'Restore revision'
           Layout = tlCenter
           ParentColor = False
         end
@@ -2274,7 +2275,7 @@ object mainform: Tmainform
           Anchors = [akTop, akLeft, akBottom]
           BorderSpacing.Left = 10
           BorderSpacing.Right = 10
-          Caption = 'Modalità ripristino'
+          Caption = 'Restore mode'
           Layout = tlCenter
           ParentColor = False
         end
@@ -2315,8 +2316,8 @@ object mainform: Tmainform
           Constraints.MinHeight = 29
           ItemHeight = 15
           Items.Strings = (
-            'Sincroniza contenuto della cartella di destinazione'
-            'Aggiorna contenuto della cartella di destinazione'
+            'Synchronize destination (delete extra files)'
+            'Update destination (keep extra files)'
           )
           Style = csDropDownList
           TabOrder = 1
@@ -2981,6 +2982,7 @@ object mainform: Tmainform
   object PopupMenu1: TPopupMenu
     Left = 216
     Top = 176
+    OnPopup = PopupMenu1Popup
     object mi_open: TMenuItem
       Caption = 'Open'
       OnClick = mi_openClick
@@ -2988,42 +2990,81 @@ object mainform: Tmainform
     object MenuItem4: TMenuItem
       Caption = '-'
     end
-    object MenuItem3: TMenuItem
-      Caption = 'New Item3'
-      object byNameMenuItem: TMenuItem
-        Caption = 'by Name'
+    object SortMenuItem: TMenuItem
+      Caption = 'Sort by'
+      object SortByNameItem: TMenuItem
+        Caption = 'Name'
+        GroupIndex = 1
+        RadioItem = True
+        OnClick = SortMenuItemClick
       end
-      object MenuItem9: TMenuItem
-        Caption = 'New Item9'
+      object SortBySizeItem: TMenuItem
+        Tag = 1
+        Caption = 'Size'
+        GroupIndex = 1
+        RadioItem = True
+        OnClick = SortMenuItemClick
       end
-      object MenuItem8: TMenuItem
-        Caption = 'New Item8'
+      object SortByTimeItem: TMenuItem
+        Tag = 2
+        Caption = 'Time'
+        GroupIndex = 1
+        RadioItem = True
+        OnClick = SortMenuItemClick
       end
-      object MenuItem7: TMenuItem
-        Caption = 'New Item7'
+      object SortByAttributesItem: TMenuItem
+        Tag = 3
+        Caption = 'Attributes'
+        GroupIndex = 1
+        RadioItem = True
+        OnClick = SortMenuItemClick
       end
-      object MenuItem6: TMenuItem
-        Caption = 'New Item6'
+      object SortByModeItem: TMenuItem
+        Tag = 4
+        Caption = 'Mode'
+        GroupIndex = 1
+        RadioItem = True
+        OnClick = SortMenuItemClick
       end
-      object MenuItem5: TMenuItem
-        Caption = 'New Item5'
+      object SortByPathItem: TMenuItem
+        Tag = 5
+        Caption = 'Path'
+        GroupIndex = 1
+        RadioItem = True
+        OnClick = SortMenuItemClick
+      end
+      object SortSeparatorItem: TMenuItem
+        Caption = '-'
+      end
+      object SortDescendingItem: TMenuItem
+        Caption = 'Descending'
+        OnClick = SortDescendingItemClick
       end
     end
-    object MenuItem2: TMenuItem
-      Caption = 'New Item2'
+    object RestoreSelectedItem: TMenuItem
+      Caption = 'Restore selected items...'
+      OnClick = RestoreSelectedItemClick
     end
   end
   object MoreMenu: TPopupMenu
     Left = 40
     Top = 176
-    object MenuItem10: TMenuItem
-      Caption = 'MenuItem10'
+    OnPopup = MoreMenuPopup
+    object MoreCheckItem: TMenuItem
+      Caption = 'Check archive...'
+      OnClick = MoreCheckItemClick
     end
-    object MenuItem11: TMenuItem
-      Caption = 'MenuItem11'
+    object MoreFixItem: TMenuItem
+      Caption = 'Repair archive...'
+      OnClick = MoreFixItemClick
     end
-    object MenuItem12: TMenuItem
-      Caption = 'MenuItem12'
+    object MorePurgeItem: TMenuItem
+      Caption = 'Purge archive history...'
+      OnClick = MorePurgeItemClick
+    end
+    object MoreLogItem: TMenuItem
+      Caption = 'Show operation log'
+      OnClick = MoreLogItemClick
     end
     object MenuItem13: TMenuItem
       Caption = '-'

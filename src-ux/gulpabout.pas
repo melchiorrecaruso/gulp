@@ -39,16 +39,33 @@ type
     aboutlink: TLabel;
     aboutname: TLabel;
     aboutversion: TLabel;
-  private
-
-  public
-
+    procedure AboutLinkClick(Sender: TObject);
+    procedure FormCreate(Sender: TObject);
   end;
+
+const
+  GulpWebsite = 'https://github.com/melchiorrecaruso/gulp';
 
 var
   AboutForm: TAboutForm;
 
 implementation
+
+uses
+  LCLIntf, GulpLibrary;
+
+procedure TAboutForm.FormCreate(Sender: TObject);
+begin
+  AboutVersion.Caption := 'Version ' + GulpVersion;
+  AboutLink.Hint := GulpWebsite;
+  AboutLink.ShowHint := True;
+end;
+
+procedure TAboutForm.AboutLinkClick(Sender: TObject);
+begin
+  if not OpenURL(GulpWebsite) then
+    MessageDlg('Gulp UX', 'Cannot open ' + GulpWebsite, mtError, [mbOK], 0);
+end;
 
 initialization
 

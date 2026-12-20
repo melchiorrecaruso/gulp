@@ -293,13 +293,38 @@ begin
   result := sr.attr;
 end;
 
+// Metadata lookups take a literal name, even when it contains Unix glob characters.
+function FindLiteral(const FileName: RawByteString; out SR: TSearchRec): Boolean;
+const
+  Attrs = faReadOnly or faHidden or faSysFile or faVolumeID or faDirectory or
+          faArchive or faSymLink or faAnyFile;
+{$ifdef unix}
+var
+  Leaf: RawByteString;
+  Err: Integer;
+{$endif}
+begin
+  {$ifdef unix}
+  Leaf := ExtractFileName(FileName);
+  if (Pos('*', Leaf) > 0) or (Pos('?', Leaf) > 0) then
+  begin
+    Err := SysUtils.FindFirst(ExtractFilePath(FileName) + '*', Attrs, SR);
+    while Err = 0 do
+    begin
+      if SR.Name = Leaf then Exit(True);
+      Err := SysUtils.FindNext(SR);
+    end;
+    Exit(False);
+  end;
+  {$endif}
+  Result := SysUtils.FindFirst(FileName, Attrs, SR) = 0;
+end;
+
 function getattr(const filename: rawbytestring): longint;
 var
   sr: tsearchrec;
 begin
-  if sysutils.findfirst(filename,
-    fareadonly  or fahidden  or fasysfile or favolumeid or
-    fadirectory or faarchive or fasymlink or faanyfile, sr) = 0 then
+  if FindLiteral(filename, sr) then
   begin
     result := sr.attr;
   end else
@@ -481,9 +506,7 @@ function getsize(const filename: rawbytestring): int64;
 var
   sr: tsearchrec;
 begin
-  if sysutils.findfirst(filename,
-    fareadonly  or fahidden  or fasysfile or favolumeid or
-    fadirectory or faarchive or fasymlink or faanyfile, sr) = 0 then
+  if FindLiteral(filename, sr) then
   begin
     result := getsize(sr);
   end else
@@ -524,9 +547,7 @@ function gettimeutc(const filename: rawbytestring): tdatetime;
 var
   sr: tsearchrec;
 begin
-  if sysutils.findfirst(filename,
-    fareadonly  or fahidden  or fasysfile or favolumeid or
-    fadirectory or faarchive or fasymlink or faanyfile, sr) = 0 then
+  if FindLiteral(filename, sr) then
   begin
     result := gettimeutc(sr);
   end else

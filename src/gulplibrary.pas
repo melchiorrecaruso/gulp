@@ -40,7 +40,13 @@ uses
   sha1,
   sysutils;
 
+const
+  GulpVersion = '0.5';
+
 type
+  EGulpCancelled = class(Exception);
+  TGulpProgress = procedure(const Phase: String; Current, Total: Int64) of object;
+
   { gulp list }
 
   tgulplist = specialize tgenericlist<pgulpitem>;
@@ -50,6 +56,10 @@ type
   tgulplibrary = class(tgulpinterface)
   protected
     flastversion: longword;
+    FOnCancel: TGulpTerminate;
+    FOnProgress: TGulpProgress;
+    procedure CheckCancelled;
+    procedure Progress(const Phase: String; Current, Total: Int64);
     function  libmove   (instrm,  outstrm: tstream; size: int64): tsha1digest;
     function  librestore(instrm:  tstream; p:    pgulpitem): boolean;
     procedure librestore(                  p:    pgulpitem);
@@ -74,10 +84,12 @@ type
     fexcludeattr: longword;
     fexcludemode: longword;
     finclude: trawbytestringlist;
+    FRestoreSelection: TRawByteStringList;
     fforcepath: boolean;
     fnodelete: boolean;
     fonlyversion: longword;
     fpipe: tmemorystream;
+    FViewLimit: Int64;
     fstimeutc: tdatetime;
     fterminated: boolean;
     funtilversion: longword;
@@ -102,7 +114,13 @@ type
     property excludeattr: longword read fexcludeattr write fexcludeattr;
     property excludemode: longword read fexcludemode write fexcludemode;
     property include: trawbytestringlist read finclude;
+    // Nonempty: restore literal browser selections instead of include patterns.
+    property RestoreSelection: TRawByteStringList read FRestoreSelection;
     property lastversion: longword read flastversion;
+    property OnCancel: TGulpTerminate read FOnCancel write FOnCancel;
+    property OnProgress: TGulpProgress read FOnProgress write FOnProgress;
+    // Zero means unlimited, preserving the library's existing behavior.
+    property ViewLimit: Int64 read FViewLimit write FViewLimit;
     property forcepath: boolean read fforcepath write fforcepath;
     property nodelete: boolean read fnodelete write fnodelete;
     property onlyversion: longword read fonlyversion write fonlyversion;
@@ -126,7 +144,7 @@ const
   nullmarker : tsha1digest = (0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0);
 
   gulpdescription =
-    'GULP v0.5 journaling archiver, copyright (c) 2014-2026 Melchiorre Caruso.'
+    'GULP v' + GulpVersion + ' journaling archiver, copyright (c) 2014-2026 Melchiorre Caruso.'
     + lineending +
     'GULP archiver for user-level incremental backups with rollback capability.';
 
@@ -306,15 +324,32 @@ end;
 
 { gulp library class }
 
+procedure TGulpLibrary.CheckCancelled;
+begin
+  if Assigned(FOnCancel) then
+    if FOnCancel() then
+      raise EGulpCancelled.Create('Operation cancelled.');
+end;
+
+procedure TGulpLibrary.Progress(const Phase: String; Current, Total: Int64);
+begin
+  CheckCancelled;
+  if Assigned(FOnProgress) then FOnProgress(Phase, Current, Total);
+  CheckCancelled;
+end;
+
 function tgulplibrary.libmove(instrm, outstrm: tstream; size: int64): tsha1digest;
 var
   buffer:  array[0..$FFFF] of byte;
   context: tsha1context;
   readed:  longint;
+  total: Int64;
 begin
+  total := size;
   sha1init(context);
   while size > 0 do
   begin
+    Progress('Processing file data', total - size, total);
     readed := instrm.read(buffer, min(sizeof(buffer), size));
     if readed = 0 then
       raiseexception(gereadstream, '003012');
@@ -323,6 +358,7 @@ begin
     dec(size, readed);
   end;
   sha1final(context, result);
+  Progress('Processing file data', total, total);
 end;
 
 function tgulplibrary.librestore(instrm: tstream; p: pgulpitem): boolean;
@@ -499,7 +535,10 @@ begin
     size := outstrm.seek(0, soend);
     try
     for i := 0 to list.count - 1 do
+    begin
+      Progress('Writing archive headers', i, list.count);
       libwrite(outstrm, list[i]);
+    end;
 
     for i := 0 to list.count - 1 do
       if gfadd in list[i]^.flags then
@@ -534,6 +573,7 @@ begin
     include(list[list.count - 1]^.flags, gfclose);
     for i := 0 to list.count - 1 do
     begin
+      Progress('Finalizing archive headers', i, list.count);
       list[i]^.checksum1 := itemgetdigest(list[i]);
       libwrite(outstrm, list[i]);
     end;
@@ -626,6 +666,7 @@ begin
   flastversion := version - 1;
   if offset <> size then
     raiseexception(gebrokenarchive, '003011');
+  Progress('Reading archive', size, size);
 end;
 
 procedure tgulplibrary.libread(instrm: tstream; list: tgulplist; untilversion: longword);
@@ -680,6 +721,7 @@ begin
   flastversion := version - 1;
   if offset <> size then
     raiseexception(gebrokenarchive, '003014');
+  Progress('Reading archive', size, size);
 end;
 
 function tgulplibrary.libnew1(const filename: rawbytestring; stimeutc: tdatetime): pgulpitem;
@@ -782,6 +824,7 @@ begin
   inherited create;
   fexclude := trawbytestringlist.create;
   finclude := trawbytestringlist.create;
+  FRestoreSelection := TRawByteStringList.Create;
   reset;
 end;
 
@@ -790,6 +833,7 @@ begin
   reset;
   fexclude.destroy;
   finclude.destroy;
+  FRestoreSelection.Free;
   inherited destroy;
 end;
 
@@ -799,9 +843,11 @@ begin
   fexcludeattr  := 0;
   fexcludemode  := 0;
   finclude.clear;
+  FRestoreSelection.Clear;
   fforcepath    := false;
   fnodelete     := false;
   fonlyversion  := 0;
+  FViewLimit    := 0;
   if assigned(fpipe) then
     fpipe.clear;
   fstimeutc     := recodemillisecond(utcnow, 0);
@@ -848,6 +894,7 @@ begin
     begin
       if (fforcepath = FALSE) and (isabsolutepath(finclude[i]) = TRUE) then
         raiseexception(geabsolutepath, '003021');
+      Progress('Scanning source paths', finclude.count - 1 - i, finclude.count);
       scan.add(finclude[i]);
     end;
 
@@ -875,6 +922,7 @@ begin
 
     for i := 0 to scan.count - 1 do
     begin
+      Progress('Comparing source files', i, scan.count);
       // skip unreadable files: they will be retried at the next sync
       if isreadable(scan[i]) = false then
       begin
@@ -895,6 +943,7 @@ begin
         libappend(list2, libnew2(scan[i], fstimeutc));
       end;
     end;
+    CheckCancelled;
     libwrite(strm, list2);
 
   finally
@@ -922,7 +971,26 @@ var
   itempath:    rawbytestring;
   size:  int64 = 0;
   strm:  tstream;
+  SelectedNames, SelectedDirs: TRawByteStringList;
+
+  function InRestoreScope(const Name: RawByteString): Boolean;
+  var
+    Path, Parent: RawByteString;
+  begin
+    if SelectedNames = nil then Exit(isincluded(Name));
+    if SelectedNames.Find(Name) >= 0 then Exit(True);
+    Path := Name;
+    repeat
+      Parent := ExtractFileDir(Path);
+      if (Parent = '') or (Parent = Path) then Break;
+      if SelectedDirs.Find(Parent) >= 0 then Exit(True);
+      Path := Parent;
+    until False;
+    Result := False;
+  end;
 begin
+  SelectedNames := nil;
+  SelectedDirs := nil;
   fterminated := false;
   list1 := nil;
   list2 := nil;
@@ -942,15 +1010,30 @@ begin
 
     scan := tscanner.create;
     scan.add('*');
-    for i := finclude.count - 1 downto 0 do
+    if FRestoreSelection.Count > 0 then
     begin
-      j := libfind(list1, finclude[i]);
-      if j <> -1 then
-        if isdirectory(list1[j]^.attr) then
-          finclude.add(includetrailingpathdelimiter(finclude[i]) + '*');
+      // Resolve against this snapshot before deleting anything. An empty
+      // resolved set still means selective restore, never a full restore.
+      SelectedNames := TRawByteStringList.Create;
+      SelectedDirs := TRawByteStringList.Create;
+      for i := 0 to FRestoreSelection.Count - 1 do
+      begin
+        j := libfind(list1, FRestoreSelection[i]);
+        if j < 0 then Continue;
+        SelectedNames.Add(list1[j]^.name);
+        if isdirectory(list1[j]^.attr) then SelectedDirs.Add(list1[j]^.name);
+      end;
+    end else
+    begin
+      for i := finclude.count - 1 downto 0 do
+      begin
+        j := libfind(list1, finclude[i]);
+        if j <> -1 then
+          if isdirectory(list1[j]^.attr) then
+            finclude.add(includetrailingpathdelimiter(finclude[i]) + '*');
+      end;
+      if finclude.count = 0 then finclude.add('*');
     end;
-    if finclude.count = 0 then
-      finclude.add('*');
 
     for i := fexclude.count - 1 downto 0 do
     begin
@@ -964,6 +1047,7 @@ begin
     if fnodelete = false then
       for i := scan.count - 1 downto 0 do
       begin
+        Progress('Checking destination deletions', scan.count - 1 - i, scan.count);
         // never delete the archive, a directory containing it, or excluded paths
         itempath := expandfilename(scan[i]);
         if (itempath = archivepath) or
@@ -971,7 +1055,7 @@ begin
            filenamematch(scan[i], fexclude) then continue;
 
         // only paths within the requested include patterns are candidates
-        if isincluded(scan[i]) = false then continue;
+        if not InRestoreScope(scan[i]) then continue;
 
         j := libfind(list1, scan[i]);
         if (j = -1) then
@@ -983,8 +1067,9 @@ begin
 
     for i := 0 to list1.count - 1 do
     begin
+      Progress('Restoring entries', i, list1.count);
       p := list1[i];
-      if isincluded(p) and (isexcluded(p) = false) then
+      if InRestoreScope(p^.name) and (isexcluded(p) = false) then
       begin
         j := scan.find(p^.name);
         if (j = -1) or libchanged(scan[j], p) then
@@ -1000,13 +1085,16 @@ begin
       end;
     end;
 
-    while list2.count > 0 do
-    begin
-      librestore(list2[0]);
-      list2.delete(0);
-    end;
-
   finally
+    SelectedDirs.Free;
+    SelectedNames.Free;
+    // Complete metadata for already restored entries even after cancellation.
+    if Assigned(list2) then
+      while list2.count > 0 do
+      begin
+        librestore(list2[0]);
+        list2.delete(0);
+      end;
     if assigned(list1) then libclear(list1);
     freeandnil(list1);
     freeandnil(list2);
@@ -1042,6 +1130,7 @@ begin
     null := tnullstream.create;
     for i := 0 to list1.count - 1 do
     begin
+      Progress('Checking archive entries', i, list1.count);
       showmessage2(format(gmcheckitem, [list1[i]^.name]));
       if (list1[i]^.offset2 > list1[i]^.offset1) then
       begin
@@ -1098,6 +1187,8 @@ begin
     except
     end;
     dispose(p);
+    // The scan catches malformed input; cancellation must not be swallowed by it.
+    Progress('Repairing archive', size, strm.size);
     strm.seek(0, soend);
     offset := strm.size - size;
 
@@ -1148,6 +1239,7 @@ begin
 
       for i := 0 to list1.count - 1 do
       begin
+        Progress('Compacting archive entries', i, list1.count);
         p := list1[i];
         system.exclude(p^.flags, gfclose);
         if (p^.offset2 > p^.offset1) then
@@ -1157,7 +1249,7 @@ begin
           size := p^.offset2 - p^.offset1;
 
           p^.offset1 := outstrm.position;
-          outstrm.copyfrom(instrm, size);
+          libmove(instrm, outstrm, size);
           p^.offset2 := outstrm.position;
         end;
       end;
@@ -1172,6 +1264,7 @@ begin
       outstrm.seek(0, soend);
     end;
     size := instrm.size - outstrm.size;
+    CheckCancelled;
     except
       // keep the original archive untouched and remove the temporary file
       freeandnil(outstrm);
@@ -1337,9 +1430,13 @@ begin
         begin
 
           strm.seek(p^.offset1, sobeginning);
-          // CopyFrom with a zero count copies the entire source stream.
           if assigned(fpipe) and (p^.offset2 > p^.offset1) then
-            fpipe.copyfrom(strm, p^.offset2 - p^.offset1);
+          begin
+            if (FViewLimit > 0) and
+               (p^.offset2 - p^.offset1 > FViewLimit - fpipe.Size) then
+              raise Exception.Create('Preview exceeds the size limit. Restore the file instead.');
+            libmove(strm, fpipe, p^.offset2 - p^.offset1);
+          end;
 
           inc(c);
         end else
@@ -1348,7 +1445,12 @@ begin
 
            strm.seek(p^.offset1, sobeginning);
            if assigned(fpipe) and (p^.offset2 > p^.offset1) then
-             fpipe.copyfrom(strm, p^.offset2 - p^.offset1);
+           begin
+             if (FViewLimit > 0) and
+                (p^.offset2 - p^.offset1 > FViewLimit - fpipe.Size) then
+               raise Exception.Create('Preview exceeds the size limit. Restore the file instead.');
+             libmove(strm, fpipe, p^.offset2 - p^.offset1);
+           end;
 
             inc(c);
           end;

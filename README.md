@@ -22,6 +22,45 @@ On Windows, run `build\bin\gulp.exe` or add its directory to `PATH`.
 
 To build the graphical interface (`gulp-ux`), install LCL and LazControls, then run `lazbuild gulpux.lpi`. To build the directory comparison tool (`gulp-diff`), run `lazbuild gulpdiff.lpi`. Both executables are written to `build/bin` and have an `.exe` extension on Windows.
 
+## Graphical interface
+
+Build `gulpux.lpi` and run `build/bin/gulp-ux`. The GUI can create, synchronize,
+browse, check, repair, compact and restore archives.
+
+- Click a browser column to sort; click it again to reverse the order.
+  Directories stay before files.
+- File previews use the selected revision, are limited to 4 MiB, and reject
+  data containing binary control bytes. Restore larger or binary files to open
+  them in an appropriate external application.
+- Restore defaults to preserving extra destination files. To restore only
+  selected browser entries, enable **Restore selected items only** on the
+  restore page. Selected names are literal, not wildcard patterns. Restoring a
+  selected directory includes its contents. A selection missing from the target
+  revision is skipped, even when deletion is enabled.
+- Sync inputs must be inside the selected root; edited paths are normalized.
+  Wildcards are supported only in the final component.
+- **Cancel operation** requests cooperative cancellation, not forced thread
+  termination. Header parsing and directory scanning may finish before the
+  request is processed. Sync rolls back an incomplete update; compaction keeps
+  the original archive. Restore cancellation does **not** undo files already
+  restored or deleted, but an interrupted regular-file copy does not replace
+  the existing file.
+- Progress percentages describe the **current phase**, not overall completion.
+  An indeterminate bar is used while preparing the operation.
+
+- The browser context menu opens entries, sorts the list and restores the
+  selected items. The **More** menu checks, repairs or purges the open archive
+  (or one chosen from disk), shows the last operation log and the About box.
+- Purge, repair and deleting restores ask for confirmation (default **No**).
+  Closing the window during an operation offers to cancel it first.
+- Sync messages stay available in the log; if the sync produced warnings (for
+  example unreadable files), the log is shown after the archive is reloaded.
+- A failed or cancelled preview or restore keeps the archive open: **Home**
+  returns to the browser.
+
+The GUI is tested on Linux; Windows and the native dialogs need additional
+manual coverage. See [the GUI regression guide](test/gui/README.md).
+
 ## Usage
 
 Choose one main operation per command. Each archive operation requires a path to the archive. With a short option, pass the path as a separate argument (`-s archive.gulp`). With a long option, put it after `=` (`--synch=archive.gulp`). The same syntax applies to other options that take a value. Do not combine short options into a single argument.

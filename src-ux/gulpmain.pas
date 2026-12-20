@@ -26,7 +26,7 @@ interface
 
 uses
   classes, sysutils, fileutil, dividerbevel, forms, controls, graphics, dialogs,
-  comctrls, stdctrls, buttons, extctrls, menus, editbtn, Spin, gulplibrary,
+  comctrls, stdctrls, buttons, extctrls, menus, editbtn, gulplibrary,
   gulplist, gulpcommon;
 
 type
@@ -51,11 +51,17 @@ type
   tappthread = class(tthread)
   private
     fmessage: string;
+    FWarning: Boolean;
     fprogress: longint;
+    FPhase: String;
+    FCompleted: Boolean;
+    procedure ShowProgressStatus;
+    function CancelRequested: Boolean;
     procedure showstatus;
     procedure showitem(p: pointer);
     procedure showmessage(const message: rawbytestring);
-    procedure showprogress(progress: longint);
+    procedure ShowProgress(const Phase: String; Current, Total: Int64);
+    procedure ShowWarning(const Message: RawByteString);
   protected
     procedure execute; override;
   public
@@ -70,12 +76,17 @@ type
   tformcomponents = set of tfomcomponent;
 
 type
-  tappcommand = (acwelcome, accreate, acsync, acrestore, accheck, acfix, acpurge, aclist, acview);
+  tappcommand = (acwelcome, accreate, acsync, acrestore, accheck, acfix, acpurge, aclist, acview, aclog);
+
+  TConfirmFunction = function(const ATitle, AMessage: String): Boolean;
 
 type
   { Tmainform }
 
   tmainform = class(tform)
+    CancelButton: TButton;
+    ProgressLabel: TLabel;
+    RestoreSelectionOnly: TCheckBox;
     revisionbox: tcombobox;
     RevisionImage: timage;
     openpath: tcombobox;
@@ -117,9 +128,10 @@ type
     SyncAddFile: tspeedbutton;
     SyncAddDir: tspeedbutton;
     SyncDelete: tspeedbutton;
-    menuitem10: tmenuitem;
-    menuitem11: tmenuitem;
-    menuitem12: tmenuitem;
+    MoreCheckItem: TMenuItem;
+    MoreFixItem: TMenuItem;
+    MorePurgeItem: TMenuItem;
+    MoreLogItem: TMenuItem;
     menuitem13: tmenuitem;
     aboutmenuitem: tmenuitem;
     restorepage: tpage;
@@ -142,46 +154,44 @@ type
     topshape: tshape;
     welcomepage: tpage;
     mi_open: tmenuitem;
-    menuitem2: tmenuitem;
-    menuitem3: tmenuitem;
-    bynamemenuitem: tmenuitem;
-    menuitem5: tmenuitem;
-    menuitem6: tmenuitem;
-    menuitem7: tmenuitem;
-    menuitem8: tmenuitem;
-    menuitem9: tmenuitem;
+    RestoreSelectedItem: TMenuItem;
+    SortMenuItem: TMenuItem;
+    SortByNameItem: TMenuItem;
+    SortBySizeItem: TMenuItem;
+    SortByTimeItem: TMenuItem;
+    SortByAttributesItem: TMenuItem;
+    SortByModeItem: TMenuItem;
+    SortByPathItem: TMenuItem;
+    SortSeparatorItem: TMenuItem;
+    SortDescendingItem: TMenuItem;
     SaveDialog: tsavedialog;
     bottomshape: tshape;
     Images: timagelist;
     OpenDialog: topendialog;
     welcomepanel1: tpanel;
 
-
     procedure AboutMenuItemClick(Sender: TObject);
-
-
-
     procedure BitBtn2Click(Sender: TObject);
-
-
+    procedure MoreMenuPopup(Sender: TObject);
+    procedure MoreCheckItemClick(Sender: TObject);
+    procedure MoreFixItemClick(Sender: TObject);
+    procedure MorePurgeItemClick(Sender: TObject);
+    procedure MoreLogItemClick(Sender: TObject);
+    procedure PopupMenu1Popup(Sender: TObject);
+    procedure SortMenuItemClick(Sender: TObject);
+    procedure SortDescendingItemClick(Sender: TObject);
+    procedure RestoreSelectedItemClick(Sender: TObject);
     procedure openfindKeyPress(Sender: TObject; var Key: char);
     procedure openfindChange(Sender: TObject);
     procedure openpathEditingDone(Sender: TObject);
-
-    procedure restorecancelClick(Sender: TObject);
-
-
-
     procedure PositionBitBtnClick(Sender: TObject);
-
     procedure FindBtnClick(Sender: TObject);
-
-
+    procedure CancelClick(Sender: TObject);
+    procedure OpenListColumnClick(Sender: TObject; Column: TListColumn);
     procedure openlviewData(Sender: TObject; Item: TListItem);
     procedure openlviewDblClick(Sender: TObject);
     procedure mi_openClick(Sender: TObject);
     procedure restoreokClick(Sender: TObject);
-
 
     procedure restorepathAcceptDirectory(Sender: TObject; var Value: String);
 
@@ -196,11 +206,9 @@ type
     procedure revisionboxchange(Sender: TObject);
     procedure CheckBtnClick(Sender: TObject);
 
-
     procedure SyncAddDirClick(Sender: TObject);
     procedure SyncDeleteClick(Sender: TObject);
     procedure SyncAddFileClick(Sender: TObject);
-
 
     procedure PurgeBtnClick(Sender: TObject);
     procedure RestoreBtnClick(Sender: TObject);
@@ -217,17 +225,29 @@ type
 
     procedure SyncRootChangeBounds(Sender: TObject);
 
-
-
   private
     { private declarations }
-    FRestoreWorkingDirectory: String;
+    FSavedWorkingDirectory: String;
+    FRestoreSelection: TRawByteStringList;
+    FRestoreSelectionRevision: Integer;
+    FOperationPanel: TPanel;
+    FCloseRequested: Boolean;
+    FReopenArchive: Boolean;
+    FLogReturnCommand: TAppCommand;
+    FSyncLog: String;
+    FShowSyncLog: Boolean;
     procedure Clear;
     procedure Launch;
+    procedure ReopenArchive;
+    procedure ShowBrowser;
+    procedure ShowLog;
+    procedure SetSort(Column: Integer; Descending: Boolean);
+    function ArchiveIsOpen: Boolean;
+    function ChooseArchive(out FileName: String): Boolean;
+    procedure RunMaintenance(Command: TAppCommand; const FileName: String; Reopen: Boolean);
     procedure WorkerTerminated(Sender: TObject);
     procedure Start;
     procedure Stop;
-
 
     procedure SyncListViewUpdate;
     procedure UpdateCaption(const aValue: rawbytestring);
@@ -235,8 +255,6 @@ type
   public
     { public declarations }
   end;
-
-
 
 var
   mainform: Tmainform;
@@ -251,7 +269,11 @@ var
   appfolders:  trawbytestringlist;
   appfolder:   rawbytestring;
   historypage: longint;
-
+  SortColumn: Integer = 0;
+  SortDescending: Boolean = False;
+  // Replaceable for automated tests; the default shows a native dialog.
+  ConfirmAction: TConfirmFunction = nil;
+  WarningCount: Integer = 0;
 
 implementation
 
@@ -259,6 +281,7 @@ implementation
 
 uses
   gulpabout,
+  GulpUXUtils,
   gulpfixes,
   gulpscanner,
   inifiles;
@@ -268,12 +291,31 @@ uses
 function compare(item1, item2: tliteitem): longint;
 begin
   if ((gadirectory in item1.attr) = (gadirectory in item2.attr)) then
-    result := ansicomparefilename(item1.name, item2.name)
+    result := ansicomparefilename(item1.path + item1.name, item2.path + item2.name)
   else
     if (gadirectory in item1.attr) then
       result := -1
     else
       result :=  1;
+end;
+
+function CompareVisible(Item1, Item2: TLiteItem): LongInt;
+begin
+  if (gaDirectory in Item1.attr) <> (gaDirectory in Item2.attr) then
+    Exit(Compare(Item1, Item2));
+  Result := 0;
+  case SortColumn of
+    1: if Item1.size < Item2.size then Result := -1
+       else if Item1.size > Item2.size then Result := 1;
+    2: if Item1.timeutc < Item2.timeutc then Result := -1
+       else if Item1.timeutc > Item2.timeutc then Result := 1;
+    3: Result := CompareStr(attr2str(l2sattr(Item1.attr)), attr2str(l2sattr(Item2.attr)));
+    4: if l2smode(Item1.mode) < l2smode(Item2.mode) then Result := -1
+       else if l2smode(Item1.mode) > l2smode(Item2.mode) then Result := 1;
+    5: Result := AnsiCompareFileName(Item1.path, Item2.path);
+  end;
+  if Result = 0 then Result := Compare(Item1, Item2);
+  if SortDescending then Result := -Result;
 end;
 
 { tappthread }
@@ -288,6 +330,7 @@ procedure tappthread.showitem(p: pointer);
 var
   item: tliteitem;
 begin
+  if Terminated then raise EGulpCancelled.Create('Operation cancelled.');
   item := tliteitem.create;
   with tgulpitem(p^) do
   begin
@@ -306,27 +349,56 @@ end;
 procedure tappthread.showmessage(const message: rawbytestring);
 begin
   fmessage := message;
+  FWarning := False;
   synchronize(@showstatus);
 end;
 
-procedure tappthread.showprogress(progress: longint);
+procedure TAppThread.ShowWarning(const Message: RawByteString);
 begin
-  fprogress := progress;
-  synchronize(@showstatus);
+  FMessage := 'Warning: ' + Message;
+  FWarning := True;
+  Synchronize(@ShowStatus);
+end;
+
+function TAppThread.CancelRequested: Boolean;
+begin
+  Result := Terminated;
+end;
+
+procedure TAppThread.ShowProgress(const Phase: String; Current, Total: Int64);
+var
+  Percent: Integer;
+begin
+  if Total > 0 then Percent := Round(Current / Total * 100) else Percent := 0;
+  if (Phase = FPhase) and (Percent = FProgress) then Exit;
+  FPhase := Phase;
+  FProgress := Percent;
+  Synchronize(@ShowProgressStatus);
+end;
+
+procedure TAppThread.ShowProgressStatus;
+begin
+  MainForm.ProgressBar.Style := pbstNormal;
+  MainForm.ProgressBar.Position := FProgress;
+  MainForm.ProgressLabel.Caption := FPhase + ': ' + IntToStr(FProgress) + '%';
 end;
 
 procedure tappthread.showstatus;
 begin
+  if FWarning then Inc(WarningCount);
   mainform.logmemo.lines.add(fmessage);
-  mainform.progressbar.position:= fprogress;
 end;
 
 procedure tappthread.execute;
 begin
+  App.OnCancel := @CancelRequested;
+  App.OnProgress := @ShowProgress;
+  App.OnShowWarning := @ShowWarning;
   App.OnShowItem     := @showitem;
   App.OnShowMessage1 := @showmessage;
   App.OnShowMessage2 := @showmessage;
 
+  if Terminated then raise EGulpCancelled.Create('Operation cancelled.');
   case appcommand of
     acwelcome: ;
     acsync   : App.sync   (AppFileName);
@@ -337,6 +409,7 @@ begin
     aclist   : App.list   (AppFileName);
     acview   : App.view   (AppFileName);
   end;
+  FCompleted := True;
 end;
 
 { Tmainform }
@@ -369,8 +442,44 @@ begin
   app               := tgulpapplication.create;
   app.pipe          := tmemorystream.create;
   applist1          := tliteitemlist.create(@compare);
-  applist2          := tliteitemlist.create(@compare);
+  applist2          := tliteitemlist.create(@CompareVisible);
+  FRestoreSelection := TRawByteStringList.Create;
   appfolders        := trawbytestringlist.create;
+
+  FOperationPanel := TPanel.Create(Self);
+  FOperationPanel.Parent := Self;
+  FOperationPanel.Align := alBottom;
+  FOperationPanel.BevelOuter := bvNone;
+  FOperationPanel.Height := 0;
+  FOperationPanel.Visible := False;
+  Notebook.AnchorSideBottom.Control := FOperationPanel;
+  Notebook.AnchorSideBottom.Side := asrTop;
+  ProgressBar.AnchorSideLeft.Control := nil;
+  ProgressBar.AnchorSideRight.Control := nil;
+  ProgressBar.AnchorSideBottom.Control := nil;
+  ProgressBar.Parent := FOperationPanel;
+  ProgressBar.Align := alBottom;
+  ProgressBar.Enabled := True;
+  CancelButton := TButton.Create(Self);
+  CancelButton.Parent := FOperationPanel;
+  CancelButton.Align := alRight;
+  CancelButton.Width := 150;
+  CancelButton.Caption := 'Cancel operation';
+  CancelButton.OnClick := @CancelClick;
+  CancelButton.Visible := False;
+  ProgressLabel := TLabel.Create(Self);
+  ProgressLabel.Parent := FOperationPanel;
+  ProgressLabel.Align := alClient;
+  ProgressLabel.WordWrap := True;
+  ProgressLabel.Visible := False;
+  RestoreSelectionOnly := TCheckBox.Create(Self);
+  RestoreSelectionOnly.Parent := RestorePage;
+  RestoreSelectionOnly.AnchorSideTop.Control := RestorePanel4;
+  RestoreSelectionOnly.AnchorSideTop.Side := asrBottom;
+  RestoreSelectionOnly.BorderSpacing.Top := 12;
+  RestoreSelectionOnly.Left := 12;
+  RestoreSelectionOnly.AutoSize := True;
+  RestoreSelectionOnly.Caption := 'Restore selected items only';
 
   // form style
   {$IFDEF LINUX}
@@ -382,7 +491,8 @@ begin
   logmemo.font.name := 'Courier New';
   logmemo.font.size := 10;
   {$ELSE}
-  ...
+  font.name := 'Default';
+  logmemo.font.name := 'Monospace';
   {$ENDIF}
   {$ENDIF}
 
@@ -428,6 +538,7 @@ begin
 
   ini.destroy;
   // destroy
+  FRestoreSelection.Free;
   appfolders.destroy;
   applist1.destroy;
   applist2.destroy;
@@ -449,15 +560,36 @@ begin
   openlview.clear;
 end;
 
+function DefaultConfirm(const ATitle, AMessage: String): Boolean;
+begin
+  Result := MessageDlg(ATitle, AMessage, mtWarning, [mbYes, mbNo], 0, mbNo) = mrYes;
+end;
+
+function Confirm(const ATitle, AMessage: String): Boolean;
+begin
+  if Assigned(ConfirmAction) then
+    Result := ConfirmAction(ATitle, AMessage)
+  else
+    Result := DefaultConfirm(ATitle, AMessage);
+end;
+
 procedure TMainForm.FormCloseQuery(Sender: TObject; var CanClose: Boolean);
 begin
-  // The library has no safe cancellation API: wait for completion before closing.
+  // Cancellation is cooperative: wait for the worker's cleanup before closing.
   CanClose := not Assigned(AppThread);
+  if CanClose or FCloseRequested then Exit;
+  if Confirm('Operation in progress',
+    'An archive operation is running. Cancel it and close Gulp UX when it stops?') then
+  begin
+    FCloseRequested := True;
+    CancelClick(Sender);
+  end;
 end;
 
 procedure TMainForm.Launch;
 begin
   if Assigned(AppThread) then Exit;
+  WarningCount := 0;
   AppThread := TAppThread.Create(True);
   AppThread.OnTerminate := @WorkerTerminated;
   Start;
@@ -465,139 +597,274 @@ begin
 end;
 
 procedure TMainForm.WorkerTerminated(Sender: TObject);
+var
+  Worker: TAppThread;
+  Failed: Boolean;
 begin
   // OnTerminate runs on the main thread, including after an unhandled exception.
+  Worker := TAppThread(Sender);
   AppThread := nil;
   App.OnShowItem := nil;
   App.OnShowMessage1 := nil;
   App.OnShowMessage2 := nil;
-  if FRestoreWorkingDirectory <> '' then
+  App.OnShowWarning := nil;
+  App.OnCancel := nil;
+  App.OnProgress := nil;
+  CancelButton.Visible := False;
+  ProgressLabel.Visible := False;
+  FOperationPanel.Visible := False;
+  FOperationPanel.Height := 0;
+  if FSavedWorkingDirectory <> '' then
   begin
-    if not SetCurrentDir(FRestoreWorkingDirectory) then
-      LogMemo.Lines.Add('Warning: cannot return to directory ' + FRestoreWorkingDirectory);
-    FRestoreWorkingDirectory := '';
+    if not SetCurrentDir(FSavedWorkingDirectory) then
+      LogMemo.Lines.Add('Warning: cannot return to directory ' + FSavedWorkingDirectory);
+    FSavedWorkingDirectory := '';
   end;
-  if Assigned(TThread(Sender).FatalException) then
+
+  if FCloseRequested then
   begin
-    if TThread(Sender).FatalException is Exception then
-      LogMemo.Lines.Add('Error: ' + Exception(TThread(Sender).FatalException).Message)
-    else
-      LogMemo.Lines.Add('Error: archive operation failed.');
-    // Do not run success actions (such as reloading after a failed sync).
-    AppCommand := acWelcome;
-    Notebook.PageIndex := 4;
-    ProgressBar.Style := pbstNormal;
+    // The user asked to close the window: do not chain further operations.
     ProgressBar.Visible := False;
-    UpdateButtons([fcHomeBtn, fcLogMemo]);
+    Close;
     Exit;
   end;
-  Stop;
+
+  Failed := Assigned(Worker.FatalException) or
+    (Worker.CancelRequested and not Worker.FCompleted);
+  if not Failed then
+  begin
+    Stop;
+    Exit;
+  end;
+
+  if (Worker.FatalException is EGulpCancelled) or
+     not Assigned(Worker.FatalException) then
+  begin
+    LogMemo.Lines.Add('Operation cancelled.');
+    if AppCommand = acRestore then
+      LogMemo.Lines.Add('Files already restored or deleted are not rolled back.');
+  end
+  else if Worker.FatalException is Exception then
+    LogMemo.Lines.Add('Error: ' + Exception(Worker.FatalException).Message)
+  else
+    LogMemo.Lines.Add('Error: archive operation failed.');
+  if FSyncLog <> '' then
+  begin
+    // The listing that follows a sync failed: keep the sync messages too.
+    LogMemo.Text := FSyncLog + LogMemo.Text;
+    FSyncLog := '';
+  end;
+  // Do not run success actions (such as reloading after a failed sync).
+  // Previews and restores leave the loaded listing intact, so Home can
+  // return to the browser; maintenance on the open archive reopens it.
+  if not ((AppCommand in [acView, acRestore]) or
+          ((AppCommand in [acCheck, acFix, acPurge]) and FReopenArchive)) then
+  begin
+    AppCommand := acWelcome;
+    FReopenArchive := False;
+  end;
+  Notebook.PageIndex := 4;
+  ProgressBar.Style := pbstNormal;
+  ProgressBar.Visible := False;
+  UpdateButtons([fcHomeBtn, fcLogMemo]);
+end;
+
+procedure TMainForm.CancelClick(Sender: TObject);
+begin
+  if Assigned(AppThread) then
+  begin
+    AppThread.Terminate;
+    CancelButton.Enabled := False;
+    ProgressLabel.Caption := 'Cancellation requested; waiting for a safe checkpoint...';
+  end;
+end;
+
+procedure TMainForm.SetSort(Column: Integer; Descending: Boolean);
+begin
+  if Assigned(AppThread) then Exit;
+  SortColumn := Column;
+  SortDescending := Descending;
+  OpenPathEditingDone(nil);
+end;
+
+procedure TMainForm.OpenListColumnClick(Sender: TObject; Column: TListColumn);
+begin
+  if SortColumn = Column.Index then
+    SetSort(SortColumn, not SortDescending)
+  else
+    SetSort(Column.Index, False);
 end;
 
 procedure tmainform.start;
 begin
+  FOperationPanel.Height := 64;
+  FOperationPanel.Visible := True;
+  CancelButton.Enabled := True;
+  CancelButton.Visible := True;
+  ProgressLabel.Caption := 'Reading archive / preparing operation...';
+  ProgressLabel.Visible := True;
   updatebuttons([]);
   progressbar.style   := pbstmarquee;
   progressbar.visible := true;
 
-  case appcommand of
-    acwelcome: ;
-    acsync   : notebook.pageindex := 4;
-    acrestore: notebook.pageindex := 4;
-    accheck  : notebook.pageindex := 4;
-    acfix    : notebook.pageindex := 4;
-    acpurge  : notebook.pageindex := 4;
-    aclist   : notebook.pageindex := 1;
-    acview   : notebook.pageindex := 4;
-  end;
+  if appcommand = aclist then
+    notebook.pageindex := 1
+  else if appcommand <> acwelcome then
+    notebook.pageindex := 4;
 end;
 
 procedure tmainform.Stop;
 var
-  i: longint = 0;
-  v: longint = 0;
+  i: longint;
+  v: longint;
 begin
-
-
-
-
-  //acwelcome: ;
-  //acsync   : notebook.pageindex := 4;
-  //acrestore: notebook.pageindex := 4;
-  //accheck  : notebook.pageindex := 4;
-  //acfix    : notebook.pageindex := 4;
-  //acpurge  : notebook.pageindex := 4;
-  //   : notebook.pageindex := 1;
-  //   : notebook.pageindex := 4;
-
   if AppCommand = acSync then
   begin
+    // The listing below reuses the log memo: keep the sync messages.
+    FSyncLog := LogMemo.Text;
+    FShowSyncLog := WarningCount > 0;
     Clear;
     App.Reset;
     AppCommand := acList;
     App.UntilVersion := $ffffffff;
     Launch;
     Exit;
-  end else
-  if appcommand = aclist then
-  begin
-    if app.untilversion = $ffffffff then
-    begin
-      appfolder := '';
-      v := app.lastversion;
-      revisionbox.items.clear;
-      for i := 0 to v - 1 do
-      begin
-        revisionbox.items.add(' Revision ' + inttostr(i + 1));
-      end;
-
-      revisionbox.itemindex := revisionbox.items.count - 1;
-    end;
-
-    appfolders.clear;
-    for i := 0 to applist1.count - 1 do
-      appfolders.add(applist1[i].path);
-
-    openpath.clear;
-    for i := 0 to appfolders.count - 1 do
-      openpath.additem(appfolders[i], nil);
-
-    if appfolders.find(appfolder) = -1 then
-    begin
-      if appfolders.count > 0 then
-        appfolder := appfolders[0]
-      else
-        appfolder := '';
-    end;
-    openpath.text := appfolder;
-    openpath.editingdone;
-
-    updatecaption('Gulp UX shows - ' + appfilename);
-    updatebuttons([fchomebtn, fcsyncbtn, fcrestbtn, fcfindbtn,
-                   fcrevcbox, fcopenpnl, fclogmemo, fcopenlview]);
-  end else
-  if appcommand = acview then
-  begin
-    app.pipe.seek(0, sobeginning);
-    logmemo.lines.loadfromstream(app.pipe);
-    updatecaption('Gulp UX shows - ' + app.include[0]);
-    updatebuttons([fchomebtn, fclogmemo]);
-  end else
-  if appcommand in [accheck, acrestore] then
-  begin
-    updatebuttons([fchomebtn, fclogmemo]);
-  end;
-  if appcommand = acfix then
-  begin
-    updatebuttons([fchomebtn, fclogmemo]);
-  end;
-  if appcommand = acpurge then
-  begin
-    updatebuttons([fchomebtn, fclogmemo]);
   end;
 
   progressbar.style   := pbstnormal;
   progressbar.visible := false;
+
+  case appcommand of
+    aclist:
+      begin
+        if app.untilversion = $ffffffff then
+        begin
+          appfolder := '';
+          v := app.lastversion;
+          revisionbox.items.clear;
+          for i := 0 to v - 1 do
+            revisionbox.items.add(' Revision ' + inttostr(i + 1));
+          revisionbox.itemindex := revisionbox.items.count - 1;
+        end;
+
+        appfolders.clear;
+        for i := 0 to applist1.count - 1 do
+          appfolders.add(applist1[i].path);
+
+        openpath.clear;
+        for i := 0 to appfolders.count - 1 do
+          openpath.additem(appfolders[i], nil);
+
+        if appfolders.find(appfolder) = -1 then
+        begin
+          if appfolders.count > 0 then
+            appfolder := appfolders[0]
+          else
+            appfolder := '';
+        end;
+        openpath.text := appfolder;
+        openpath.editingdone;
+        ShowBrowser;
+
+        if FSyncLog <> '' then
+        begin
+          LogMemo.Text := FSyncLog;
+          FSyncLog := '';
+          // Warnings (such as unreadable files) must not go unnoticed.
+          if FShowSyncLog then ShowLog;
+        end;
+      end;
+    acview:
+      begin
+        app.pipe.seek(0, sobeginning);
+        if IsTextPreview(app.pipe) then
+          logmemo.lines.loadfromstream(app.pipe)
+        else
+          logmemo.Text := 'Binary data cannot be previewed as text. Restore the file to open it.';
+        updatecaption('Gulp UX shows - ' + app.include[0]);
+        updatebuttons([fchomebtn, fclogmemo]);
+      end;
+    accheck, acrestore, acfix, acpurge:
+      updatebuttons([fchomebtn, fclogmemo]);
+  end;
+  FShowSyncLog := False;
+end;
+
+procedure TMainForm.ShowBrowser;
+begin
+  AppCommand := acList;
+  Notebook.PageIndex := 1;
+  UpdateCaption('Gulp UX shows - ' + AppFileName);
+  UpdateButtons([fchomebtn, fcsyncbtn, fcrestbtn, fcfindbtn,
+                 fcrevcbox, fcopenpnl, fclogmemo, fcopenlview]);
+end;
+
+procedure TMainForm.ShowLog;
+begin
+  if Assigned(AppThread) or (AppCommand = acLog) then Exit;
+  FLogReturnCommand := AppCommand;
+  AppCommand := acLog;
+  Notebook.PageIndex := 4;
+  UpdateButtons([fcHomeBtn, fcLogMemo]);
+end;
+
+procedure TMainForm.ReopenArchive;
+begin
+  FReopenArchive := False;
+  Clear;
+  App.Reset;
+  AppCommand := acList;
+  App.UntilVersion := $ffffffff;
+  Launch;
+end;
+
+function TMainForm.ArchiveIsOpen: Boolean;
+var
+  Command: TAppCommand;
+begin
+  Command := AppCommand;
+  if Command = acLog then Command := FLogReturnCommand;
+  Result := not Assigned(AppThread) and (AppFileName <> '') and
+    (Command in [acList, acView, acRestore, acSync]);
+end;
+
+function TMainForm.ChooseArchive(out FileName: String): Boolean;
+begin
+  FileName := '';
+  OpenDialog.Filter := 'Gulp Files (*.gulp)|*.gulp';
+  Result := OpenDialog.Execute;
+  if Result then
+  begin
+    OpenDialog.InitialDir := ExtractFileDir(OpenDialog.FileName);
+    FileName := OpenDialog.FileName;
+  end;
+end;
+
+procedure TMainForm.RunMaintenance(Command: TAppCommand; const FileName: String;
+  Reopen: Boolean);
+begin
+  if Assigned(AppThread) then Exit;
+  case Command of
+    acFix:
+      if not Confirm('Repair archive',
+        'Repair truncates incomplete or damaged data at the end of ' + FileName +
+        '. Keep a backup copy of valuable archives. Continue?') then Exit;
+    acPurge:
+      if not Confirm('Purge archive history',
+        'Purging keeps only the latest snapshot of ' + FileName +
+        ' and permanently discards all earlier revisions. Continue?') then Exit;
+  end;
+  case Command of
+    acCheck: Caption := 'Checking ' + FileName;
+    acFix:   Caption := 'Fixing ' + FileName;
+    acPurge: Caption := 'Purging ' + FileName;
+  end;
+  Clear;
+  App.Reset;
+  AppCommand := Command;
+  AppFileName := ExpandFileName(FileName);
+  FReopenArchive := Reopen;
+  Launch;
 end;
 
 procedure TMainForm.UpdateCaption(const aValue: rawbytestring);
@@ -614,6 +881,8 @@ begin
   openpnl1.enabled := fcopenpnl in value;
   openpnl2.enabled := fcopenpnl in value;
   revisionbox.enabled := fcrevcbox in value;
+  // The More menu starts archive operations: never while a worker is active.
+  MoreBtn.Enabled := not Assigned(AppThread);
 
   logmemo .enabled  := true;
   logmemo .readonly := true;
@@ -626,6 +895,7 @@ procedure tmainform.openlviewdata(sender: tobject; item: tlistitem);
 var
   t: tliteitem;
 begin
+  item.SubItems.Clear;
   t := applist2[item.index];
   if t.visible = true then
   begin;
@@ -633,12 +903,10 @@ begin
     if gadirectory in t.attr then
     begin
       item.imageindex := 3;
-      item.stateindex := 3;
       item.subitems.add('-');
     end else
     begin
       item.imageindex := 5;
-      item.stateindex := 5;
       item.subitems.add(size2str(t.size));
     end;
     item.subitems.add(time2str(t.timeutc));
@@ -657,6 +925,7 @@ procedure tmainform.mi_openclick(sender: tobject);
 var
   t: tliteitem;
 begin
+  if Assigned(AppThread) then Exit;
   if openlview.selcount = 1 then
   begin
     t := applist2[openlview.selected.index];
@@ -668,6 +937,7 @@ begin
     begin
       app.reset;
       appcommand   := acview;
+      app.ViewLimit := 4 * 1024 * 1024;
       app.nodelete := true;
       app.include.add(t.path + t.name);
       app.untilversion := revisionbox.itemindex + 1;
@@ -679,8 +949,14 @@ end;
 procedure tmainform.restoreokclick(Sender: TObject);
 var
   Destination: String;
+  I: Integer;
 begin
   if Assigned(AppThread) then Exit;
+  if RestoreSelectionOnly.Checked and (FRestoreSelection.Count = 0) then
+  begin
+    ShowMessage('Select at least one item in the archive browser first.');
+    Exit;
+  end;
   if (RestoreRevision.ItemIndex < 0) or
      (RestoreMode.ItemIndex < 0) or (RestoreMode.ItemIndex > 1) then
   begin
@@ -694,22 +970,31 @@ begin
   end;
   Destination := ExpandFileName(RestorePath.Text);
   if RestoreMode.ItemIndex = 0 then
-    if MessageDlg('Restore archive',
+    if not Confirm('Restore archive',
       'This mode can delete files not present in the selected revision from ' +
-      Destination + '. Continue?', mtWarning, [mbYes, mbNo], 0, mbNo) <> mrYes then
+      Destination + '. Continue?') then
       Exit;
 
   AppFileName := ExpandFileName(AppFileName);
-  FRestoreWorkingDirectory := GetCurrentDir;
+  FSavedWorkingDirectory := GetCurrentDir;
   if not SetCurrentDir(Destination) then
   begin
-    FRestoreWorkingDirectory := '';
+    FSavedWorkingDirectory := '';
     ShowMessage('Cannot access destination directory: ' + Destination);
     Exit;
   end;
   LogMemo.Clear;
   App.Reset;
   App.NoDelete := RestoreMode.ItemIndex = 1;
+  if RestoreSelectionOnly.Checked then
+  begin
+    for I := 0 to FRestoreSelection.Count - 1 do
+      App.RestoreSelection.Add(FRestoreSelection[I]);
+    if RestoreRevision.ItemIndex <> FRestoreSelectionRevision then
+      LogMemo.Lines.Add(Format('Note: items were selected in revision %d; ' +
+        'those missing from revision %d are skipped.',
+        [FRestoreSelectionRevision + 1, RestoreRevision.ItemIndex + 1]));
+  end;
   App.UntilVersion := RestoreRevision.ItemIndex + 1;
   AppCommand := acRestore;
   Launch;
@@ -725,10 +1010,102 @@ begin
 end;
 
 procedure tmainform.bitbtn2click(sender: tobject);
+var
+  P: TPoint;
 begin
-  MoreMenu.popup(
-    mainform.left + MoreBtn.left,
-    mainform.top  + MoreBtn.top  + MoreBtn.height + 25);
+  P := MoreBtn.ClientToScreen(Point(0, MoreBtn.Height));
+  MoreMenu.PopUp(P.X, P.Y);
+end;
+
+procedure TMainForm.MoreMenuPopup(Sender: TObject);
+var
+  Idle, Open: Boolean;
+begin
+  Idle := not Assigned(AppThread);
+  Open := ArchiveIsOpen;
+  MoreCheckItem.Enabled := Idle;
+  MoreFixItem.Enabled := Idle;
+  MorePurgeItem.Enabled := Idle;
+  MoreLogItem.Enabled := Idle and (AppCommand <> acLog);
+  if Open then
+  begin
+    MoreCheckItem.Caption := 'Check this archive';
+    MoreFixItem.Caption := 'Repair this archive...';
+    MorePurgeItem.Caption := 'Purge history of this archive...';
+  end else
+  begin
+    MoreCheckItem.Caption := 'Check archive...';
+    MoreFixItem.Caption := 'Repair archive...';
+    MorePurgeItem.Caption := 'Purge archive history...';
+  end;
+end;
+
+procedure TMainForm.MoreCheckItemClick(Sender: TObject);
+var
+  FileName: String;
+begin
+  if Assigned(AppThread) then Exit;
+  if ArchiveIsOpen then
+    RunMaintenance(acCheck, AppFileName, True)
+  else if ChooseArchive(FileName) then
+    RunMaintenance(acCheck, FileName, False);
+end;
+
+procedure TMainForm.MoreFixItemClick(Sender: TObject);
+var
+  FileName: String;
+begin
+  if Assigned(AppThread) then Exit;
+  if ArchiveIsOpen then
+    RunMaintenance(acFix, AppFileName, True)
+  else if ChooseArchive(FileName) then
+    RunMaintenance(acFix, FileName, False);
+end;
+
+procedure TMainForm.MorePurgeItemClick(Sender: TObject);
+var
+  FileName: String;
+begin
+  if Assigned(AppThread) then Exit;
+  if ArchiveIsOpen then
+    RunMaintenance(acPurge, AppFileName, True)
+  else if ChooseArchive(FileName) then
+    RunMaintenance(acPurge, FileName, False);
+end;
+
+procedure TMainForm.MoreLogItemClick(Sender: TObject);
+begin
+  ShowLog;
+end;
+
+procedure TMainForm.PopupMenu1Popup(Sender: TObject);
+var
+  I: Integer;
+begin
+  mi_open.Enabled := OpenLView.Enabled and (OpenLView.SelCount = 1);
+  RestoreSelectedItem.Enabled := RestoreBtn.Enabled and (OpenLView.SelCount > 0);
+  SortMenuItem.Enabled := OpenLView.Enabled;
+  for I := 0 to SortMenuItem.Count - 1 do
+    if SortMenuItem.Items[I].RadioItem then
+      SortMenuItem.Items[I].Checked := SortMenuItem.Items[I].Tag = SortColumn;
+  SortDescendingItem.Checked := SortDescending;
+end;
+
+procedure TMainForm.SortMenuItemClick(Sender: TObject);
+begin
+  SetSort(TMenuItem(Sender).Tag, SortDescending);
+end;
+
+procedure TMainForm.SortDescendingItemClick(Sender: TObject);
+begin
+  SetSort(SortColumn, not SortDescending);
+end;
+
+procedure TMainForm.RestoreSelectedItemClick(Sender: TObject);
+begin
+  if Assigned(AppThread) or not RestoreBtn.Enabled then Exit;
+  RestoreBtnClick(Sender);
+  RestoreSelectionOnly.Checked := RestoreSelectionOnly.Enabled;
 end;
 
 procedure TMainForm.openfindChange(Sender: TObject);
@@ -774,22 +1151,6 @@ begin
   openlview.items.endupdate;
 end;
 
-procedure tmainform.restorecancelclick(sender: tobject);
-begin
-  homebtnclick(sender);
-end;
-
-
-
-
-
-
-
-
-
-
-
-
 procedure tmainform.positionbitbtnclick(sender: tobject);
 begin
   openpath.text := extractfilepath(excludetrailingpathdelimiter(openpath.text));
@@ -825,6 +1186,21 @@ procedure tmainform.RestoreBtnClick(sender: tobject);
 var
   i: longint;
 begin
+  if Assigned(AppThread) then Exit;
+  FRestoreSelection.Clear;
+  // Stop as soon as every selected entry of the virtual list has been found.
+  if OpenLView.SelCount > 0 then
+    for I := 0 to OpenLView.Items.Count - 1 do
+    begin
+      if OpenLView.Items[I].Selected then
+        FRestoreSelection.Add(AppList2[I].path + AppList2[I].name);
+      if FRestoreSelection.Count >= OpenLView.SelCount then Break;
+    end;
+  FRestoreSelectionRevision := RevisionBox.ItemIndex;
+  RestoreSelectionOnly.Checked := False;
+  RestoreSelectionOnly.Enabled := FRestoreSelection.Count > 0;
+  RestoreSelectionOnly.Caption := 'Restore selected items only (' +
+    IntToStr(FRestoreSelection.Count) + ')';
   appcommand := acrestore;
   restorepath.text := '';
   restoremode.itemindex := 1;
@@ -856,6 +1232,7 @@ end;
 
 procedure tmainform.revisionboxchange(sender: tobject);
 begin
+  if Assigned(AppThread) then Exit;
   clear;
   app.reset;
   appcommand := aclist;
@@ -900,58 +1277,28 @@ begin
 end;
 
 procedure tmainform.CheckBtnClick(sender: tobject);
+var
+  FileName: String;
 begin
-  OpenDialog.filter := 'Gulp Files (*.gulp)|*.gulp';
-  if OpenDialog.Execute then
-  begin
-    OpenDialog.initialdir := extractfiledir(OpenDialog.filename);
-    caption := 'Checking ' + OpenDialog.filename;
-    begin
-      clear;
-      app.reset;
-      appcommand  := accheck;
-      appfilename := OpenDialog.filename;
-      Launch;
-    end;
-  end;
+  if ChooseArchive(FileName) then
+    RunMaintenance(acCheck, FileName, False);
 end;
 
 procedure tmainform.FixBtnClick(sender: tobject);
+var
+  FileName: String;
 begin
-  OpenDialog.filter := 'Gulp Files (*.gulp)|*.gulp';
-  if OpenDialog.Execute then
-  begin
-    OpenDialog.initialdir := extractfiledir(OpenDialog.filename);
-    caption := 'Fixing ' + OpenDialog.filename;
-    begin
-      clear;
-      app.reset;
-      appcommand  := acfix;
-      appfilename := OpenDialog.filename;
-      Launch;
-    end;
-  end;
+  if ChooseArchive(FileName) then
+    RunMaintenance(acFix, FileName, False);
 end;
 
 procedure tmainform.PurgeBtnClick(sender: tobject);
+var
+  FileName: String;
 begin
-  OpenDialog.filter := 'Gulp Files (*.gulp)|*.gulp';
-  if OpenDialog.Execute then
-  begin
-    OpenDialog.initialdir := extractfiledir(OpenDialog.filename);
-    caption := 'Purging ' + OpenDialog.filename;
-    begin
-      clear;
-      app.reset;
-      appcommand  := acpurge;
-      appfilename := OpenDialog.filename;
-      Launch;
-    end;
-  end;
+  if ChooseArchive(FileName) then
+    RunMaintenance(acPurge, FileName, False);
 end;
-
-// List Panel Routines
-
 
 // Sync Panel Routines
 
@@ -1022,13 +1369,17 @@ begin
 end;
 
 procedure TMainForm.SyncListViewEdited(Sender: TObject; Item: TListItem; var aValue: String);
+var
+  AbsolutePath, RelativePath: String;
 begin
-  // if validate then
+  if not NormalizeSyncInput(SyncRoot.Text, aValue, AbsolutePath, RelativePath) then
   begin
-    Item.SubItems[0] := SyncRoot.Text + aValue;
+    aValue := Item.Caption;
+    ShowMessage('Enter a path inside the selected root. Wildcards are allowed only in the last component.');
+    Exit;
   end;
-  SyncListViewUpdate;
-  SyncRootChangeBounds(Sender);
+  Item.SubItems[0] := AbsolutePath;
+  aValue := RelativePath;
 end;
 
 procedure TMainForm.SyncDeleteClick(Sender: TObject);
@@ -1046,7 +1397,9 @@ procedure TMainForm.SyncOkClick(Sender: TObject);
 var
   I: LongInt;
   HasInclude: Boolean;
+  AbsolutePath, RelativePath: String;
 begin
+  if Assigned(AppThread) then Exit;
   HasInclude := False;
   for I := 0 to SyncListView.Items.Count - 1 do
     if SyncListView.Items[I].ImageIndex = 0 then
@@ -1064,9 +1417,23 @@ begin
     ShowMessage('Select an existing synchronization root directory.');
     Exit;
   end;
+  for I := 0 to SyncListView.Items.Count - 1 do
+  begin
+    if not NormalizeSyncInput(SyncRoot.Text, SyncListView.Items[I].SubItems[0],
+      AbsolutePath, RelativePath) then
+    begin
+      ShowMessage('Choose a root containing every included/excluded path: ' +
+        SyncListView.Items[I].SubItems[0]);
+      Exit;
+    end;
+    SyncListView.Items[I].Caption := RelativePath;
+  end;
   AppFileName := ExpandFileName(AppFileName);
+  // Sync paths are relative to the root; WorkerTerminated restores the cwd.
+  FSavedWorkingDirectory := GetCurrentDir;
   if not SetCurrentDir(SyncRoot.Text) then
   begin
+    FSavedWorkingDirectory := '';
     ShowMessage('Cannot access synchronization root: ' + SyncRoot.Text);
     Exit;
   end;
@@ -1123,7 +1490,7 @@ procedure TMainForm.SyncRootChangeBounds(Sender: TObject);
 var
   I: LongInt;
   Root: String;
-  SubItem: String;
+  SubItem, AbsolutePath, RelativePath: String;
 begin
   if (SyncRoot.Text = '') and (SyncRoot.Items.Count > 0) then
     SyncRoot.ItemIndex := 0;
@@ -1132,8 +1499,8 @@ begin
   for I := 0 to SyncListView.Items.Count - 1 do
   begin
     SubItem := SyncListView.Items[I].SubItems[0];
-    if (Root <> '') and (Pos(Root, SubItem) = 1) then
-      SyncListView.Items[I].Caption := Copy(SubItem, Length(Root) + 1, Length(SubItem) - Length(Root))
+    if NormalizeSyncInput(Root, SubItem, AbsolutePath, RelativePath) then
+      SyncListView.Items[I].Caption := RelativePath
     else
       SyncListView.Items[i].Caption := SubItem;
   end;
@@ -1146,204 +1513,42 @@ begin
   restorepath.rootdir:= extractfilepath(value);
 end;
 
-
-
-
-
-
-
-
-
-
-
-
-// main panel routines
-
-
-(*
-function Tmainform.sync(var filename: rawbytestring): longint;
-var
-  i: longint;
-begin
-
-
-
-
-
-  SyncMode.itemindex := 1;
-
-  (*
-  result := f.showmodal;
-  if result = mrok then
-  begin
-    app.reset;
-    case f.updatemodecombobox.itemindex of
-      0: app.nodelete := false;
-      1: app.nodelete := true;
-    end;
-
-    for i := 0 to f.includememo.lines.count - 1 do
-      app.include.add(f.includememo.lines[i]);
-    for i := 0 to f.excludememo.lines.count - 1 do
-      app.exclude.add(f.excludememo.lines[i]);
-
-    try
-      app.sync(f.filenameedit.text);
-    finally
-      freeandnil(f);
-    end;
-  end;
-
-  if result = mrok then
-  begin
-
-  end;
-  *)
-
-end;
-
-*)
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-(*
-function Tmainform.restore(filename: rawbytestring): longint;
-var
-  i: longint;
-begin
-  restoremode.itemindex := 1;
-  (*
-  f := trestoreform.create(nil);
-  f.font.name := font.name;
-
-  try
-    f.folderedit.text := getcurrentdir;
-    f.revisioncombobox.clear;
-    for i := 0 to revcbox.items.count - 1 do
-      f.revisioncombobox.additem(revcbox.items[i], nil);
-    f.revisioncombobox.itemindex := revcbox.itemindex;
-    f.modecombobox    .itemindex := 1;
-
-    f.excludememo.clear;
-    f.includememo.clear;
-
-    if f.includememo.lines.count = 0 then
-      f.includememo.lines.add('*');
-
-    if f.showmodal = mrok then
-    begin
-
-
-
-    end;
-
-  finally
-    freeandnil(f);
-  end;
-  *)
-
-end;
-*)
-
-
-
-
-
-
-
-
-
-
-
-
-// SYNC PAGE //
-
-
-
-
-
-// RESTORE PAGE //
-
-
-
-
-
-
-
 procedure Tmainform.HomeBtnClick(sender: tobject);
 begin
-  if appcommand = acwelcome then
-  begin
-    caption := 'Gulp UX - A simple journaling archiver';
-    notebook.pageindex := 0;
-    updatebuttons([fchomebtn]);
-    clear;
-  end else
-  if appcommand = accreate then
-  begin
-    caption := 'Gulp UX - A simple journaling archiver';
-    notebook.pageindex := 0;
-    updatebuttons([fchomebtn]);
-    clear;
-  end else
-  if appcommand = acsync then
-  begin
-    appcommand := aclist;
-    notebook.pageindex := 1;
-    updatecaption('Gulp UX shows - ' + appfilename);
-    updatebuttons([fchomebtn, fcsyncbtn, fcrestbtn, fcfindbtn,
-                   fcrevcbox, fcopenpnl, fclogmemo, fcopenlview]);
-  end else
-  if appcommand = acrestore then
-  begin
-    appcommand := aclist;
-    notebook.pageindex := 1;
-    updatecaption('Gulp UX shows - ' + appfilename);
-    updatebuttons([fchomebtn, fcsyncbtn, fcrestbtn, fcfindbtn,
-                   fcrevcbox, fcopenpnl, fclogmemo, fcopenlview]);
-  end else
-  if appcommand = accheck then
-  begin
-    appcommand := acwelcome;
-    homebtnclick(nil);
-  end else
-  if appcommand = acfix then
-  begin
-    appcommand := acwelcome;
-    homebtnclick(nil);
-  end else
-  if appcommand = acpurge then
-  begin
-    appcommand := acwelcome;
-    homebtnclick(nil);
-  end else
-  if appcommand = aclist then
-  begin
-    appcommand := acwelcome;
-    homebtnclick(nil);
-  end else
-  if appcommand = acview then
-  begin
-    appcommand := aclist;
-    notebook.pageindex := 1;
-    updatecaption('Gulp UX shows - ' + appfilename);
-    updatebuttons([fchomebtn, fcsyncbtn, fcrestbtn, fcfindbtn,
-                   fcrevcbox, fcopenpnl, fclogmemo, fcopenlview]);
+  case AppCommand of
+    // Pages opened from the browser return to the loaded listing.
+    acSync, acRestore, acView:
+      ShowBrowser;
+    acLog:
+      begin
+        AppCommand := FLogReturnCommand;
+        if AppCommand = acList then
+          ShowBrowser
+        else
+          HomeBtnClick(Sender);
+      end;
+    acCheck, acFix, acPurge:
+      if FReopenArchive then
+        ReopenArchive
+      else
+      begin
+        AppCommand := acWelcome;
+        HomeBtnClick(Sender);
+      end;
+    acList:
+      begin
+        // Leaving the browser closes the archive.
+        AppCommand := acWelcome;
+        HomeBtnClick(Sender);
+      end;
+  else
+    // acWelcome, acCreate
+    Caption := 'Gulp UX - A simple journaling archiver';
+    FReopenArchive := False;
+    Notebook.PageIndex := 0;
+    UpdateButtons([fchomebtn]);
+    Clear;
   end;
 end;
 
 end.
-

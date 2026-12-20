@@ -12,6 +12,7 @@ object aboutform: Taboutform
   Constraints.MaxWidth = 400
   Constraints.MinHeight = 300
   Constraints.MinWidth = 400
+  OnCreate = FormCreate
   LCLVersion = '2.3.0.0'
   object aboutlicense: TLabel
     AnchorSideLeft.Control = Owner
@@ -26,7 +27,7 @@ object aboutform: Taboutform
     Alignment = taCenter
     Anchors = [akTop, akLeft, akRight]
     BorderSpacing.Top = 6
-    Caption = 'Questo programma non fornisce ALCUNA GARANZIA.'
+    Caption = 'This program comes with ABSOLUTELY NO WARRANTY.'
     Layout = tlCenter
     ParentColor = False
   end
@@ -218,7 +219,10 @@ object aboutform: Taboutform
     Alignment = taCenter
     Anchors = [akTop, akLeft, akRight]
     BorderSpacing.Top = 10
-    Caption = 'Visita il sito di Gulp'
+    Caption = 'Visit the Gulp website'
+    Cursor = crHandPoint
+    Font.Color = clBlue
+    OnClick = AboutLinkClick
     Font.Style = [fsUnderline]
     Layout = tlCenter
     ParentColor = False

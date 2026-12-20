@@ -42,9 +42,6 @@ uses
   gulpmessages,
   sysutils;
 
-const
-  GulpVersion = '0.5';
-
 type
   { gulp shell application }
 
